@@ -66,7 +66,10 @@ impl DateTime {
         minute: u32,
         second: u32,
     ) -> Option<Self> {
-        if !(1..=12).contains(&month)
+        // Years are limited to four digits: an absurd one (a typo, a
+        // damaged log line) would overflow the day arithmetic.
+        if !(0..=9999).contains(&year)
+            || !(1..=12).contains(&month)
             || day == 0
             || day > days_in_month(year, month)
             || hour > 23
@@ -169,5 +172,19 @@ mod tests {
         assert!(DateTime::parse("2024-02-30").is_none());
         assert!(DateTime::parse("2024-02-29T10:00").is_some());
         assert!(DateTime::parse("yesterday").is_none());
+    }
+
+    #[test]
+    fn absurd_years_are_rejected() {
+        // Used to overflow in days_from_civil / to_epoch: a panic in debug
+        // builds, a nonsense start time in release builds.
+        assert!(DateTime::parse("999999999999999999-01-01").is_none());
+        assert!(DateTime::parse("300000000000-01-01").is_none());
+        assert!(DateTime::parse("10000-01-01").is_none());
+        assert_eq!(
+            DateTime::parse("9999-12-31 23:59:59").unwrap().to_epoch(0),
+            253402300799
+        );
+        assert!(DateTime::parse("0000-01-01").is_some());
     }
 }

@@ -646,5 +646,20 @@ e.g. `--since 999999999999999999-01-01`, overflows in `days_from_civil`
 (wraps in release builds and prints a timeline from a nonsense start;
 would panic in a debug build).
 
+## 2026-11-15 — maintenance
+
+**Fixed: a date with an absurd year overflowed the calendar math** (the
+bug noted yesterday). `--since 999999999999999999-01-01` wrapped around in
+`days_from_civil`/`to_epoch` in release builds and printed a timeline from
+a nonsense start time; a debug build panicked. The same could happen with
+a damaged timestamp in a dpkg/apt log line, since they share
+`DateTime::parse`. `DateTime::new` now rejects years outside 0..=9999, so
+`--since` says "can't understand '...'" (exit code 2) and such a log line
+is skipped like any other unparsable one. Tests:
+`time::tests::absurd_years_are_rejected` and one more assert in
+`since::tests::dates`. 87 unit + 6 integration tests + 2 ignored.
+
 ### Unreleased fixes (since v0.2.0)
 - 2026-11-14: negative relative `--since`/`--until` is an error.
+- 2026-11-15: a year above 9999 in `--since`/`--until` or in a log line is
+  rejected instead of overflowing.

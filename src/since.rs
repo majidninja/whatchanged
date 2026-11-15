@@ -102,5 +102,6 @@ mod tests {
             Ok(MIDNIGHT + HOUR)
         );
         assert!(parse_since("last tuesday", NOW, &utc()).is_err());
+        assert!(parse_since("999999999999999999-01-01", NOW, &utc()).is_err());
     }
 }
