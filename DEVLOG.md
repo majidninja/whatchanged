@@ -663,3 +663,28 @@ is skipped like any other unparsable one. Tests:
 - 2026-11-14: negative relative `--since`/`--until` is an error.
 - 2026-11-15: a year above 9999 in `--since`/`--until` or in a log line is
   rejected instead of overflowing.
+
+## 2026-11-16 — maintenance
+
+**Fixed: with `--root`, the shell source followed absolute symlinks into
+the host.** A startup file that is a link, e.g. `~/.bashrc ->
+/home/alice/dotfiles/bashrc` (what dotfile managers make), was looked up
+with `std::fs::metadata`, which resolves the link from the real `/`. Under
+`--root /mnt` that meant the edit was not shown at all, or, if the host
+has a file at the same path, it was shown with the host file's time.
+`shell::collect` now resolves the link with `tz::resolve_under` (made
+`pub`; it is what `/etc/localtime` already used), so absolute links stay
+below the root. Nothing changes without `--root` or for relative links.
+Test: `sources::shell::tests::absolute_links_stay_below_the_root`.
+88 unit + 6 integration tests + 2 ignored.
+
+Seen but not fixed today: `dnf.rs` (`mtime` of the dnf5 database) and
+`kernel.rs` also use `std::fs::metadata` below the root; only matters if
+those paths are absolute symlinks on the mounted disk, which is unusual.
+
+### Unreleased fixes (since v0.2.0)
+- 2026-11-14: negative relative `--since`/`--until` is an error.
+- 2026-11-15: a year above 9999 in `--since`/`--until` or in a log line is
+  rejected instead of overflowing.
+- 2026-11-16: with `--root`, shell startup files that are absolute
+  symlinks are looked up on the mounted disk, not on the host.

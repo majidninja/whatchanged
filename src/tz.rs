@@ -275,7 +275,7 @@ fn day_in_year(year: i64, d: Day) -> i64 {
 /// Follows symlinks for `path` while staying below `root`. `/etc/localtime`
 /// is usually an absolute link like `/usr/share/zoneinfo/Europe/Berlin`;
 /// on a mounted disk that must point into the disk, not into the host.
-fn resolve_under(root: &Path, path: &str) -> PathBuf {
+pub fn resolve_under(root: &Path, path: &str) -> PathBuf {
     let mut full = crate::sources::under(root, path);
     for _ in 0..8 {
         let Ok(target) = std::fs::read_link(&full) else {

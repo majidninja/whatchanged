@@ -52,7 +52,9 @@ pub fn collect(root: &Path, since: i64) -> SourceResult {
 
     let mut denied = Vec::new();
     for path in files {
-        match std::fs::metadata(under(root, &path)) {
+        // A startup file is often a link into a dotfiles folder. An absolute
+        // link must stay below `root` (a mounted disk), not reach the host.
+        match std::fs::metadata(crate::tz::resolve_under(root, &path)) {
             Ok(m) if m.is_file() && m.mtime() >= since => result.events.push(Event {
                 time: m.mtime(),
                 kind: "env",
@@ -145,6 +147,37 @@ mod tests {
 
         // All files were written just now; a future `since` hides them.
         assert!(collect(&root.0, i64::MAX).events.is_empty());
+    }
+
+    #[test]
+    fn absolute_links_stay_below_the_root() {
+        // ~/.bashrc -> /home/alice/dotfiles/bashrc, as dotfile managers
+        // make it. Under --root the target is inside the root; following
+        // the link as written would look at the host's /home instead.
+        let root = TestRoot::new("shell-link");
+        root.file("/home/alice/dotfiles/bashrc", "");
+        root.set_mtime("/home/alice/dotfiles/bashrc", 1714554720);
+        std::os::unix::fs::symlink(
+            "/home/alice/dotfiles/bashrc",
+            under(&root.0, "/home/alice/.bashrc"),
+        )
+        .unwrap();
+        // A relative link keeps working too.
+        root.file("/home/alice/dotfiles/profile", "");
+        root.set_mtime("/home/alice/dotfiles/profile", 1714554780);
+        std::os::unix::fs::symlink("dotfiles/profile", under(&root.0, "/home/alice/.profile"))
+            .unwrap();
+
+        let r = collect(&root.0, 0);
+        let got: Vec<(i64, &str)> = r.events.iter().map(|e| (e.time, e.text.as_str())).collect();
+        assert_eq!(
+            got,
+            [
+                (1714554780, "/home/alice/.profile edited"),
+                (1714554720, "/home/alice/.bashrc edited"),
+            ]
+        );
+        assert!(r.notes.is_empty());
     }
 
     #[test]
