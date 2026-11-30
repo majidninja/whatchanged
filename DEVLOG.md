@@ -688,3 +688,30 @@ those paths are absolute symlinks on the mounted disk, which is unusual.
   rejected instead of overflowing.
 - 2026-11-16: with `--root`, shell startup files that are absolute
   symlinks are looked up on the mounted disk, not on the host.
+
+## 2026-11-30 — maintenance
+
+**Fixed: `whatchanged | head` could crash.** `print!`/`println!` panic when
+stdout can't be written, so a reader that stops early (`| head`, quitting
+`less`, `| grep -q`) could end in "thread 'main' panicked ... Broken pipe"
+with exit code 101, and the "Skipped:" notes were lost. `eprintln!` had the
+same problem with `2>&1 | head`. `main.rs` now writes through `print_out`
+and `print_err`: a closed pipe is not an error (exit 0, the notes still go
+to stderr). Any other write failure, e.g. a full disk, says "can't write
+the output" and exits 1 instead of panicking; the man page lists that
+status. The normal output is unchanged. Tests in `tests/fake_root.rs`, both
+failed before: `a_closed_pipe_is_not_a_crash` and
+`output_that_cannot_be_written_is_an_error`.
+88 unit + 8 integration tests + 2 ignored.
+
+Seen but not fixed today: `std::env::args()` panics on an argument that
+isn't valid UTF-8, e.g. `--root` with a Latin-1 directory name.
+
+### Unreleased fixes (since v0.2.0)
+- 2026-11-14: negative relative `--since`/`--until` is an error.
+- 2026-11-15: a year above 9999 in `--since`/`--until` or in a log line is
+  rejected instead of overflowing.
+- 2026-11-16: with `--root`, shell startup files that are absolute
+  symlinks are looked up on the mounted disk, not on the host.
+- 2026-11-30: no crash when the output goes to a reader that stops early
+  (`| head`) or can't be written.

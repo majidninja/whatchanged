@@ -243,6 +243,62 @@ fn bad_arguments_exit_2() {
     assert_eq!(out.status.code(), Some(2));
 }
 
+/// A pipe nobody reads from any more, like the one to `head` after it
+/// has seen enough lines.
+fn closed_pipe() -> std::io::PipeWriter {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    writer
+}
+
+#[test]
+fn a_closed_pipe_is_not_a_crash() {
+    let root = fresh("pipe");
+    let full = fresh("pipe-full");
+    full_tree(&full);
+    // `| head` on a timeline, on the "Nothing changed" line and on --help.
+    for (root, args) in [
+        (&full, &["--since", "2024-01-01"][..]),
+        (&root, &["--since", "2024-01-01"]),
+        (&root, &["--help"]),
+        (&root, &["--version"]),
+    ] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_whatchanged"));
+        cmd.arg("--root").arg(root).args(args).env("TZ", "UTC");
+        let out = cmd.stdout(closed_pipe()).output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args:?}: {stderr}");
+        assert!(!stderr.contains("panicked"), "{args:?}: {stderr}");
+        // `2>&1 | head`: the notes go to the closed pipe too.
+        cmd.stdout(closed_pipe()).stderr(closed_pipe());
+        assert!(cmd.output().unwrap().status.success(), "{args:?}");
+    }
+    let code = Command::new(env!("CARGO_BIN_EXE_whatchanged"))
+        .arg("--frobnicate")
+        .stderr(closed_pipe())
+        .output()
+        .unwrap()
+        .status
+        .code();
+    assert_eq!(code, Some(2));
+}
+
+#[test]
+fn output_that_cannot_be_written_is_an_error() {
+    let full_disk = fs::File::options().write(true).open("/dev/full").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_whatchanged"))
+        .arg("--help")
+        .stdout(full_disk)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.starts_with("whatchanged: can't write the output"),
+        "{stderr}"
+    );
+}
+
 /// `--help`, the README and the man page must each mention every option
 /// and every source name, so none of them goes stale.
 #[test]

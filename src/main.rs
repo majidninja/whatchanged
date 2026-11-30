@@ -7,6 +7,7 @@ mod time;
 mod timeline;
 mod tz;
 
+use std::io::{ErrorKind, Write};
 use std::process::ExitCode;
 
 const USAGE: &str = "\
@@ -33,12 +34,10 @@ Times are local, taken from $TZ or /etc/localtime.
 fn main() -> ExitCode {
     let opts = match cli::parse(std::env::args().skip(1)) {
         Ok(cli::Command::Help) => {
-            print!("{USAGE}");
-            return ExitCode::SUCCESS;
+            return print_out(USAGE);
         }
         Ok(cli::Command::Version) => {
-            println!("whatchanged {}", env!("CARGO_PKG_VERSION"));
-            return ExitCode::SUCCESS;
+            return print_out(concat!("whatchanged ", env!("CARGO_PKG_VERSION"), "\n"));
         }
         Ok(cli::Command::Run(o)) => o,
         Err(e) => return fail(&e),
@@ -86,30 +85,46 @@ fn main() -> ExitCode {
         events.retain(|e| e.time < until);
     }
 
-    if events.is_empty() {
+    let mut text = if events.is_empty() {
         match &until_arg {
-            Some(u) => println!("Nothing changed between {since_arg} and {u} (that I could see)."),
-            None => println!("Nothing changed since {since_arg} (that I could see)."),
+            Some(u) => format!("Nothing changed between {since_arg} and {u} (that I could see).\n"),
+            None => format!("Nothing changed since {since_arg} (that I could see).\n"),
         }
     } else {
-        print!("{}", timeline::render(&events, &tz));
-        if let Some(line) = timeline::summary(&events) {
-            println!();
-            println!("{line}");
-        }
+        timeline::render(&events, &tz)
+    };
+    if let Some(line) = timeline::summary(&events) {
+        text.push_str(&format!("\n{line}\n"));
     }
+    let code = print_out(&text);
     if !notes.is_empty() {
-        eprintln!();
-        eprintln!("Skipped:");
+        print_err("\nSkipped:\n");
         for n in notes {
-            eprintln!("  {n}");
+            print_err(&format!("  {n}\n"));
         }
     }
-    ExitCode::SUCCESS
+    code
+}
+
+/// Writes to stdout. `print!` would panic when the reader has gone away
+/// (`whatchanged | head`); that is fine, it has seen all it wanted.
+fn print_out(text: &str) -> ExitCode {
+    let mut out = std::io::stdout().lock();
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Err(e) if e.kind() != ErrorKind::BrokenPipe => {
+            print_err(&format!("whatchanged: can't write the output: {e}\n"));
+            ExitCode::from(1)
+        }
+        _ => ExitCode::SUCCESS,
+    }
+}
+
+/// Writes to stderr. If that fails there is nowhere left to say so.
+fn print_err(text: &str) {
+    let _ = std::io::stderr().write_all(text.as_bytes());
 }
 
 fn fail(msg: &str) -> ExitCode {
-    eprintln!("whatchanged: {msg}");
-    eprintln!("Try 'whatchanged --help'.");
+    print_err(&format!("whatchanged: {msg}\nTry 'whatchanged --help'.\n"));
     ExitCode::from(2)
 }
