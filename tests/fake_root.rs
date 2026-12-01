@@ -299,6 +299,46 @@ fn output_that_cannot_be_written_is_an_error() {
     );
 }
 
+/// Paths on Linux are bytes: a `--root` in Latin-1 must work, and other
+/// arguments that aren't UTF-8 are an ordinary usage error, not a panic.
+#[test]
+fn arguments_that_are_not_utf8() {
+    use std::ffi::{OsStr, OsString};
+    use std::os::unix::ffi::OsStrExt;
+    let dir = fresh("not-utf8");
+    let root = dir.join(OsStr::from_bytes(b"caf\xe9"));
+    file(&root, "var/log/dpkg.log", DPKG_LOG);
+    let run = |args: &[OsString]| {
+        Command::new(env!("CARGO_BIN_EXE_whatchanged"))
+            .args(args)
+            .env("TZ", "UTC")
+            .output()
+            .unwrap()
+    };
+    let tail = ["--since=2024-05-01", "--only=pkg"].map(OsString::from);
+    let mut equals = OsString::from("--root=");
+    equals.push(&root);
+    for form in [vec!["--root".into(), root.clone().into()], vec![equals]] {
+        let out = run(&[&form[..], &tail].concat());
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert!(stdout.contains("mesa 24.1-1 -> 24.2-1"), "{out:?}");
+    }
+    for (bad, message) in [
+        (
+            &b"--since=\xe9"[..],
+            "--since: '\u{fffd}' is not valid UTF-8",
+        ),
+        (b"caf\xe9", "unknown argument 'caf\u{fffd}'"),
+        (b"--caf\xe9=1", "unknown argument '--caf\u{fffd}=1'"),
+    ] {
+        let out = run(&[OsStr::from_bytes(bad).to_os_string()]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{stderr}");
+        assert!(stderr.contains(message), "{stderr}");
+    }
+}
+
 /// `--help`, the README and the man page must each mention every option
 /// and every source name, so none of them goes stale.
 #[test]

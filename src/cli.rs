@@ -1,5 +1,7 @@
 //! Command-line argument parsing, kept apart from `main` so it can be tested.
 
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 
 /// What the user asked for.
@@ -32,33 +34,45 @@ impl Default for Options {
 /// Parses the arguments (without the program name). `--help` and
 /// `--version` win as soon as they are seen, like most tools.
 /// Errors are messages ready to print after "whatchanged: ".
-pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String> {
+/// Arguments are bytes, not always UTF-8; only `--root` accepts any bytes.
+pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, String> {
     let mut o = Options::default();
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         // Split "--name=value" so both spellings take the same path.
-        let (name, inline) = match arg.split_once('=') {
-            Some((n, v)) if n.starts_with("--") => (n.to_string(), Some(v.to_string())),
-            _ => (arg.clone(), None),
+        let bytes = arg.as_bytes();
+        let (name, inline) = match bytes.iter().position(|b| *b == b'=') {
+            Some(i) if bytes.starts_with(b"--") => (
+                &bytes[..i],
+                Some(OsStr::from_bytes(&bytes[i + 1..]).to_os_string()),
+            ),
+            _ => (bytes, None),
         };
-        let hint = match name.as_str() {
+        let name = String::from_utf8_lossy(name);
+        let hint = match name.as_ref() {
             "-h" | "--help" => return Ok(Command::Help),
             "-V" | "--version" => return Ok(Command::Version),
             "--since" | "-s" => "a value, e.g. --since 2h",
             "--until" | "-u" => "a value, e.g. --until today",
             "--only" => "a list, e.g. --only pkg,config",
             "--root" => "a directory, e.g. --root /mnt",
-            _ => return Err(format!("unknown argument '{arg}'")),
+            _ => return Err(format!("unknown argument '{}'", arg.to_string_lossy())),
         };
         let value = match inline.or_else(|| args.next()) {
             Some(v) if !v.is_empty() => v,
             _ => return Err(format!("{name} needs {hint}")),
         };
-        match name.as_str() {
+        if name == "--root" {
+            o.root = PathBuf::from(value);
+            continue;
+        }
+        let value = value
+            .into_string()
+            .map_err(|v| format!("{name}: '{}' is not valid UTF-8", v.to_string_lossy()))?;
+        match name.as_ref() {
             "--since" | "-s" => o.since = value,
             "--until" | "-u" => o.until = Some(value),
-            "--only" => o.only = Some(value),
-            _ => o.root = PathBuf::from(value),
+            _ => o.only = Some(value),
         }
     }
     Ok(Command::Run(o))
@@ -69,7 +83,7 @@ mod tests {
     use super::*;
 
     fn p(args: &[&str]) -> Result<Command, String> {
-        parse(args.iter().map(|s| s.to_string()))
+        parse(args.iter().map(OsString::from))
     }
 
     fn run(args: &[&str]) -> Options {

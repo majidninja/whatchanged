@@ -32,7 +32,7 @@ Times are local, taken from $TZ or /etc/localtime.
 ";
 
 fn main() -> ExitCode {
-    let opts = match cli::parse(std::env::args().skip(1)) {
+    let opts = match cli::parse(std::env::args_os().skip(1)) {
         Ok(cli::Command::Help) => {
             return print_out(USAGE);
         }

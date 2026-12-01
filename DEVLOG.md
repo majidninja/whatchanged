@@ -715,3 +715,29 @@ isn't valid UTF-8, e.g. `--root` with a Latin-1 directory name.
   symlinks are looked up on the mounted disk, not on the host.
 - 2026-11-30: no crash when the output goes to a reader that stops early
   (`| head`) or can't be written.
+
+## 2026-12-01 — maintenance
+
+**Fixed: an argument that isn't valid UTF-8 crashed the program** (the bug
+noted yesterday). `std::env::args()` panics on such an argument, so `--root`
+with a Latin-1 directory name could not be used at all (exit code 101).
+`main` now uses `args_os()` and `cli::parse` takes `OsString`s: `--root`
+(both spellings) accepts any bytes; the other options say `--since: '...' is
+not valid UTF-8`, and an unknown argument is reported as usual (exit code 2).
+Test, failed before: `arguments_that_are_not_utf8` in `tests/fake_root.rs`.
+88 unit + 9 integration tests + 2 ignored.
+
+Not done today: the check of the release build against this machine. The
+session's permissions didn't allow running the binary directly, so only the
+tests ran it.
+
+### Unreleased fixes (since v0.2.0)
+- 2026-11-14: negative relative `--since`/`--until` is an error.
+- 2026-11-15: a year above 9999 in `--since`/`--until` or in a log line is
+  rejected instead of overflowing.
+- 2026-11-16: with `--root`, shell startup files that are absolute
+  symlinks are looked up on the mounted disk, not on the host.
+- 2026-11-30: no crash when the output goes to a reader that stops early
+  (`| head`) or can't be written.
+- 2026-12-01: no crash on arguments that aren't valid UTF-8; `--root` works
+  with such directory names.
