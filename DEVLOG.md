@@ -741,3 +741,31 @@ tests ran it.
   (`| head`) or can't be written.
 - 2026-12-01: no crash on arguments that aren't valid UTF-8; `--root` works
   with such directory names.
+
+## 2026-12-03 — maintenance
+
+**Fixed: the shell source said "no permission" twice per locked home.**
+Without root, `/root` (and on newer distros every other user's 0700 home)
+can't be entered, so both `~/.profile` and `~/.config/fish/config.fish`
+fail. The note was only skipped when the same folder had been noted, so a
+normal run printed `env: no permission to look in /root` and also
+`.../root/.config/fish`, a folder that may not even exist. Now a folder
+inside one already noted gets no note of its own (`already_denied` in
+`shell.rs`). Test, failed before: `one_permission_note_per_home`. It tests
+the check directly because the test suite runs as root here, where nothing
+is denied. 89 unit + 9 integration tests + 2 ignored.
+
+Not done today: running the release build against this machine (the
+session's permissions still don't allow running the binary directly).
+
+### Unreleased fixes (since v0.2.0)
+- 2026-11-14: negative relative `--since`/`--until` is an error.
+- 2026-11-15: a year above 9999 in `--since`/`--until` or in a log line is
+  rejected instead of overflowing.
+- 2026-11-16: with `--root`, shell startup files that are absolute
+  symlinks are looked up on the mounted disk, not on the host.
+- 2026-11-30: no crash when the output goes to a reader that stops early
+  (`| head`) or can't be written.
+- 2026-12-01: no crash on arguments that aren't valid UTF-8; `--root` works
+  with such directory names.
+- 2026-12-03: one "no permission" note per locked home folder, not two.

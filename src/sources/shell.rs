@@ -64,7 +64,7 @@ pub fn collect(root: &Path, since: i64) -> SourceResult {
             // Typically /root as a normal user: say so once per directory.
             Err(e) if e.kind() == ErrorKind::PermissionDenied => {
                 let dir = under(root, &path).parent().map(Path::to_path_buf);
-                if let Some(dir) = dir.filter(|d| !denied.contains(d)) {
+                if let Some(dir) = dir.filter(|d| !already_denied(&denied, d)) {
                     result
                         .notes
                         .push(format!("env: no permission to look in {}", dir.display()));
@@ -75,6 +75,12 @@ pub fn collect(root: &Path, since: i64) -> SourceResult {
         }
     }
     result
+}
+
+/// Whether `dir` is, or is inside, a directory we already said we can't
+/// look in. `/root/.config/fish` is unreadable because `/root` is.
+fn already_denied(denied: &[std::path::PathBuf], dir: &Path) -> bool {
+    denied.iter().any(|d| dir.starts_with(d))
 }
 
 /// Home directories as paths relative to `root`: `/root` and `/home/*`.
@@ -178,6 +184,17 @@ mod tests {
             ]
         );
         assert!(r.notes.is_empty());
+    }
+
+    #[test]
+    fn one_permission_note_per_home() {
+        // As a normal user /root can't be entered, so ~/.profile and
+        // ~/.config/fish/config.fish both fail; only /root is worth a note.
+        let denied = vec![std::path::PathBuf::from("/root")];
+        assert!(already_denied(&denied, Path::new("/root")));
+        assert!(already_denied(&denied, Path::new("/root/.config/fish")));
+        assert!(!already_denied(&denied, Path::new("/rootfs")));
+        assert!(!already_denied(&denied, Path::new("/home/alice")));
     }
 
     #[test]
